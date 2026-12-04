@@ -1415,6 +1415,7 @@ impl AppCoordinator {
             Action::CloseTabs { .. }
             | Action::UnloadTopApp { .. }
             | Action::CloseSyncedTabs { .. }
+            | Action::CloseTabsClosedElsewhere { .. }
             | Action::ClearUnpinned { .. }
             | Action::CloseDuplicateTabs { .. }
             | Action::CloseGroup { .. }

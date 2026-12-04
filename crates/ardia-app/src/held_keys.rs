@@ -32,8 +32,8 @@ mod mac {
             forget(key);
             return false;
         }
-        let window: Option<Retained<AnyObject>> = unsafe { msg_send![event, window] };
         if !event.isARepeat() {
+            let window: Option<Retained<AnyObject>> = unsafe { msg_send![event, window] };
             PRESSED_IN.with_borrow_mut(|held| {
                 held.retain(|(code, _)| *code != key);
                 if let Some(window) = window.as_ref() {
@@ -50,11 +50,9 @@ mod mac {
         let Some(pressed_in) = pressed_in else {
             return false;
         };
-        let Some(pressed_in) = pressed_in.load() else {
-            return true;
-        };
-        let same_window = window.is_some_and(|window| std::ptr::eq(&*window, &*pressed_in));
-        !same_window && !still_open(&pressed_in)
+        pressed_in
+            .load()
+            .is_none_or(|pressed_in| !still_open(&pressed_in))
     }
 
     pub fn install() {

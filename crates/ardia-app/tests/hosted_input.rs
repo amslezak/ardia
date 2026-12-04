@@ -435,12 +435,23 @@ mod macos {
         modifiers: usize,
         held: bool,
     ) -> Retained<AnyObject> {
+        key_event_of_type(10, window, key, key_code, modifiers, held)
+    }
+
+    fn key_event_of_type(
+        event_type: usize,
+        window: &AnyObject,
+        key: &CStr,
+        key_code: u16,
+        modifiers: usize,
+        held: bool,
+    ) -> Retained<AnyObject> {
         let characters = ns_string(key);
         unsafe {
             let window_number: isize = msg_send![window, windowNumber];
             let event: *mut AnyObject = msg_send![
                 class!(NSEvent),
-                keyEventWithType: 10usize,
+                keyEventWithType: event_type,
                 location: Point { x: 0., y: 0. },
                 modifierFlags: modifiers,
                 timestamp: 0f64,
@@ -666,15 +677,14 @@ mod macos {
             }
             window
         };
-        let press = |window: &AnyObject, key: &CStr, key_code: u16, held: bool| -> Vec<String> {
+        let command = ardia_engine::Modifiers::COMMAND.0 as usize;
+        let deliver = |event: &AnyObject| -> Vec<String> {
             let _ = capture.take();
-            let command = ardia_engine::Modifiers::COMMAND.0 as usize;
-            let event = key_event_held(window, key, key_code, command, held);
             unsafe {
-                let _: () = msg_send![app, postEvent: &*event, atStart: Bool::YES];
+                let _: () = msg_send![app, postEvent: event, atStart: Bool::YES];
                 let next: Option<Retained<AnyObject>> = msg_send![
                     app,
-                    nextEventMatchingMask: 1u64 << 10,
+                    nextEventMatchingMask: (1u64 << 10) | (1u64 << 11),
                     untilDate: ptr::null_mut::<AnyObject>(),
                     inMode: &*ns_string(c"kCFRunLoopDefaultMode"),
                     dequeue: Bool::YES
@@ -685,7 +695,12 @@ mod macos {
             }
             capture.take()
         };
+        let press = |window: &AnyObject, key: &CStr, key_code: u16, held: bool| {
+            deliver(&key_event_held(window, key, key_code, command, held))
+        };
         let close_tab = |window: &AnyObject, held: bool| press(window, c"w", 13, held);
+        let release_w =
+            |window: &AnyObject| deliver(&key_event_of_type(11, window, c"w", 13, command, false));
         let closes = |what: &str, commands: Vec<String>| {
             ensure(
                 commands == ["closeTab"],
@@ -701,9 +716,15 @@ mod macos {
             "holding it into another window while the first is open",
             close_tab(&behind, true),
         )?;
+        let queued_in_little = key_event_held(&little, c"w", 13, command, true);
         unsafe {
             let _: () = msg_send![&*little, close];
         }
+        let queued = deliver(&queued_in_little);
+        ensure(
+            queued.is_empty(),
+            format!("a repeat queued for the closed window still ran {queued:?}"),
+        )?;
         let other_key = press(&behind, c"t", 17, false);
         ensure(
             !other_key.is_empty(),
@@ -716,6 +737,17 @@ mod macos {
         )?;
         closes("a new press behind", close_tab(&behind, false))?;
         closes("holding that one", close_tab(&behind, true))?;
+
+        let released = shown_window();
+        closes("a press in a third window", close_tab(&released, false))?;
+        release_w(&released);
+        unsafe {
+            let _: () = msg_send![&*released, close];
+        }
+        closes(
+            "a repeat after the key was let go, judged by no earlier press",
+            close_tab(&behind, true),
+        )?;
         unsafe {
             let _: () = msg_send![&*behind, close];
         }

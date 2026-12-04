@@ -10,7 +10,7 @@ mod mac {
     use objc2_app_kit::{NSEvent, NSEventType};
 
     thread_local! {
-        static PRESSED_IN: RefCell<Option<Weak<AnyObject>>> = const { RefCell::new(None) };
+        static PRESSED_IN: RefCell<Vec<(u16, Weak<AnyObject>)>> = const { RefCell::new(Vec::new()) };
         static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     }
 
@@ -22,13 +22,32 @@ mod mac {
         }
     }
 
+    fn forget(key: u16) {
+        PRESSED_IN.with_borrow_mut(|held| held.retain(|(code, _)| *code != key));
+    }
+
     fn outlived_its_window(event: &NSEvent) -> bool {
-        let window: Option<Retained<AnyObject>> = unsafe { msg_send![event, window] };
-        if !event.isARepeat() {
-            PRESSED_IN.set(window.as_ref().map(Weak::from_retained));
+        let key = event.keyCode();
+        if event.r#type() == NSEventType::KeyUp {
+            forget(key);
             return false;
         }
-        let Some(pressed_in) = PRESSED_IN.with_borrow(Clone::clone) else {
+        let window: Option<Retained<AnyObject>> = unsafe { msg_send![event, window] };
+        if !event.isARepeat() {
+            PRESSED_IN.with_borrow_mut(|held| {
+                held.retain(|(code, _)| *code != key);
+                if let Some(window) = window.as_ref() {
+                    held.push((key, Weak::from_retained(window)));
+                }
+            });
+            return false;
+        }
+        let pressed_in = PRESSED_IN.with_borrow(|held| {
+            held.iter()
+                .find(|(code, _)| *code == key)
+                .map(|(_, origin)| origin.clone())
+        });
+        let Some(pressed_in) = pressed_in else {
             return false;
         };
         let Some(pressed_in) = pressed_in.load() else {
@@ -51,7 +70,7 @@ mod mac {
                 event.as_ptr()
             }
         });
-        let mask: u64 = 1 << NSEventType::KeyDown.0;
+        let mask: u64 = (1 << NSEventType::KeyDown.0) | (1 << NSEventType::KeyUp.0);
         MONITOR.set(unsafe {
             msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*handler]
         });

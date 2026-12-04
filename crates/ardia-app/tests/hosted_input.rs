@@ -666,10 +666,10 @@ mod macos {
             }
             window
         };
-        let close_tab = |window: &AnyObject, held: bool| -> Vec<String> {
+        let press = |window: &AnyObject, key: &CStr, key_code: u16, held: bool| -> Vec<String> {
             let _ = capture.take();
             let command = ardia_engine::Modifiers::COMMAND.0 as usize;
-            let event = key_event_held(window, c"w", 13, command, held);
+            let event = key_event_held(window, key, key_code, command, held);
             unsafe {
                 let _: () = msg_send![app, postEvent: &*event, atStart: Bool::YES];
                 let next: Option<Retained<AnyObject>> = msg_send![
@@ -685,6 +685,7 @@ mod macos {
             }
             capture.take()
         };
+        let close_tab = |window: &AnyObject, held: bool| press(window, c"w", 13, held);
         let closes = |what: &str, commands: Vec<String>| {
             ensure(
                 commands == ["closeTab"],
@@ -703,6 +704,11 @@ mod macos {
         unsafe {
             let _: () = msg_send![&*little, close];
         }
+        let other_key = press(&behind, c"t", 17, false);
+        ensure(
+            !other_key.is_empty(),
+            "a fresh press of another key in the window behind runs its shortcut",
+        )?;
         let carried_on = close_tab(&behind, true);
         ensure(
             carried_on.is_empty(),
